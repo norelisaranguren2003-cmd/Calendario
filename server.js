@@ -1,4 +1,5 @@
 require("dotenv").config();
+const crypto = require("crypto");
 const path = require("path");
 const express = require("express");
 const multer = require("multer");
@@ -10,6 +11,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const DEFAULT_CALENDARIO_ID = Number(process.env.DEFAULT_CALENDARIO_ID || 1);
 const ADMIN_PASSWORD = String(process.env.ADMIN_PASSWORD || "");
+if (ADMIN_PASSWORD && ADMIN_PASSWORD.length < 12) console.warn("ADMIN_PASSWORD es corta; usa al menos 12 caracteres.");
 
 const cloudinaryConfig = Object.fromEntries(
   Object.entries({
@@ -24,7 +26,7 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    if (/^image\/(jpeg|png|webp|gif|avif)$/i.test(file.mimetype)) return cb(null, true);
+    if (ALLOWED_IMAGE_TYPES.has(String(file.mimetype || "").toLowerCase())) return cb(null, true);
     cb(new Error("Solo se permiten imágenes (jpg, png, webp, gif, avif)."));
   },
 });
@@ -42,9 +44,96 @@ function uploadToCloudinary(fileBuffer) {
   });
 }
 
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-app.use(express.static(path.join(__dirname, "public")));
+const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"]);
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function detectImageMime(buffer) {
+  if (!buffer || buffer.length < 12) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "image/jpeg";
+  if (buffer.subarray(0, 8).equals(PNG_SIGNATURE)) return "image/png";
+  if (buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP") return "image/webp";
+  if (buffer.toString("ascii", 0, 3) === "GIF") return "image/gif";
+  if (buffer.toString("ascii", 4, 8) === "ftyp" && ["avif", "avis"].includes(buffer.toString("ascii", 8, 12))) return "image/avif";
+  return null;
+}
+
+function safeImageUrl(value) {
+  const raw = String(value || "").trim();
+  if (!raw || raw.length > 2048) return null;
+  if (/^\/(?!\/)/.test(raw)) return raw;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function isValidDateString(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function safeEqual(a, b) {
+  const left = crypto.createHash("sha256").update(String(a)).digest();
+  const right = crypto.createHash("sha256").update(String(b)).digest();
+  return crypto.timingSafeEqual(left, right);
+}
+
+const attempts = new Map();
+
+function rateLimit(scope, max, windowMs, shouldCount = () => true) {
+  return (req, res, next) => {
+    const key = `${scope}:${req.ip}`;
+    const now = Date.now();
+    if (!shouldCount(req)) {
+      attempts.delete(key);
+      return next();
+    }
+    const entry = attempts.get(key);
+    if (!entry || now - entry.start >= windowMs) {
+      attempts.set(key, { start: now, count: 1 });
+      return next();
+    }
+    entry.count += 1;
+    if (entry.count > max) {
+      res.set("Retry-After", String(Math.ceil((entry.start + windowMs - now) / 1000)));
+      return res.status(429).json({ error: "Demasiadas peticiones. Intenta de nuevo más tarde." });
+    }
+    next();
+  };
+}
+
+const adminRateLimit = rateLimit("admin", 10, 15 * 60 * 1000, (req) => {
+  const pass = req.get("x-admin-password");
+  return !ADMIN_PASSWORD || !pass || !safeEqual(pass, ADMIN_PASSWORD);
+});
+const publicRateLimit = rateLimit("abrir", 120, 60 * 1000);
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, entry] of attempts) {
+    if (now - entry.start > 15 * 60 * 1000) attempts.delete(key);
+  }
+}, 60 * 1000).unref();
+
+if (String(process.env.TRUST_PROXY || "").toLowerCase() === "true") app.set("trust proxy", 1);
+app.disable("x-powered-by");
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'");
+  if (req.secure) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  next();
+});
+app.use(express.json({ limit: "32kb" }));
+app.use(express.urlencoded({ extended: true, limit: "32kb" }));
+app.use(express.static(path.join(__dirname, "public"), { index: false, dotfiles: "deny" }));
+app.use("/api/admin", adminRateLimit);
 
 function todayInCaracas() {
   return new Date().toLocaleDateString("en-CA", { timeZone: "America/Caracas" });
@@ -98,9 +187,9 @@ function toPublicDay(row, calendario) {
 }
 
 function requireAdmin(req, res, next) {
-  const pass = req.get("x-admin-password") || req.body?.admin_password || req.query?.admin_password;
   if (!ADMIN_PASSWORD) return res.status(500).json({ error: "ADMIN_PASSWORD no está configurado en el servidor." });
-  if (!pass || String(pass) !== ADMIN_PASSWORD) return res.status(401).json({ error: "Contraseña de administración inválida." });
+  const pass = req.get("x-admin-password");
+  if (!pass || !safeEqual(pass, ADMIN_PASSWORD)) return res.status(401).json({ error: "Contraseña de administración inválida." });
   next();
 }
 
@@ -168,7 +257,7 @@ app.get("/api/calendario/:id/dia/:num", async (req, res) => {
   }
 });
 
-app.post("/api/calendario/:id/dia/:num/abrir", async (req, res) => {
+app.post("/api/calendario/:id/dia/:num/abrir", publicRateLimit, async (req, res) => {
   const id = Number(req.params.id);
   const num = Number(req.params.num);
   if (!Number.isInteger(id) || !Number.isInteger(num) || num < 1 || num > 24) {
@@ -232,13 +321,19 @@ app.post("/api/admin/calendario/:id/dia/:num", requireAdmin, upload.single("foto
   const pie = String(req.body.pie_de_foto || "").trim();
   const detalle = String(req.body.detalle_extra || "").trim();
   const fecha = String(req.body.fecha_desbloqueo || "").trim();
-  const fotoUrlBody = String(req.body.foto_url || "").trim();
-  if (!titulo) return res.status(400).json({ error: "El título del día es obligatorio." });
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return res.status(400).json({ error: "fecha_desbloqueo debe ser YYYY-MM-DD." });
+  const fotoUrlBody = safeImageUrl(req.body.foto_url);
+  if (!titulo || titulo.length > 150) return res.status(400).json({ error: "El título del día es obligatorio (máx. 150 caracteres)." });
+  if (poema.length > 8000 || pie.length > 255 || detalle.length > 500) return res.status(400).json({ error: "Uno de los campos excede la longitud permitida." });
+  if (!isValidDateString(fecha)) return res.status(400).json({ error: "fecha_desbloqueo debe ser una fecha válida YYYY-MM-DD." });
+  if (req.body.foto_url && !fotoUrlBody) return res.status(400).json({ error: "La URL de la foto debe ser https:// o una ruta local." });
 
   try {
-    let fotoUrl = fotoUrlBody || null;
+    let fotoUrl = fotoUrlBody;
     if (req.file) {
+      const detected = detectImageMime(req.file.buffer);
+      if (!detected || detected !== String(req.file.mimetype).toLowerCase()) {
+        return res.status(400).json({ error: "El archivo no es una imagen válida." });
+      }
       const result = await uploadToCloudinary(req.file.buffer);
       fotoUrl = result.secure_url;
     }
@@ -278,7 +373,7 @@ app.post("/api/admin/calendario/:id/dia/:num", requireAdmin, upload.single("foto
 
 app.post("/api/admin/calendario/:id/modo-prueba", requireAdmin, async (req, res) => {
   const id = Number(req.params.id);
-  const modo = !!req.body.modo_prueba;
+  const modo = req.body?.modo_prueba === true || req.body?.modo_prueba === "true";
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "ID inválido." });
   try {
     await pool.query("UPDATE calendarios SET modo_prueba = ? WHERE id = ?", [modo, id]);
@@ -289,9 +384,14 @@ app.post("/api/admin/calendario/:id/modo-prueba", requireAdmin, async (req, res)
   }
 });
 
+app.use("/api", (_req, res) => res.status(404).json({ error: "Endpoint no encontrado." }));
+
 app.use((err, _req, res, _next) => {
   if (err instanceof multer.MulterError || err.message?.includes("imágenes")) {
     return res.status(400).json({ error: err.message });
+  }
+  if (err.status === 400 || err.type === "entity.parse.failed") {
+    return res.status(400).json({ error: "Petición inválida." });
   }
   console.error(err);
   res.status(500).json({ error: "Error interno del servidor." });

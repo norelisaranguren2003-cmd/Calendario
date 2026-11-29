@@ -1,9 +1,10 @@
 -- Calendario de Adviento Romántico - 24 Días
--- Ejecutar: mysql -u root -p < schema.sql
+-- Ejecutar: mysql --default-character-set=utf8mb4 -u root -p < schema.sql
 
 CREATE DATABASE IF NOT EXISTS calendario_romantico
   CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE calendario_romantico;
+SET NAMES utf8mb4;
 
 CREATE TABLE IF NOT EXISTS calendarios (
   id INT AUTO_INCREMENT PRIMARY KEY,

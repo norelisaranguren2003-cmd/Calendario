@@ -1,7 +1,8 @@
 -- Datos de ejemplo. Ajusta calendario_id, fechas y contenido a tu gusto.
--- Ejecuta después de schema.sql: mysql -u root -p calendario_romantico < seed.sql
+-- Ejecuta después de schema.sql: mysql --default-character-set=utf8mb4 -u root -p calendario_romantico < seed.sql
 
 USE calendario_romantico;
+SET NAMES utf8mb4;
 
 INSERT INTO calendarios (titulo, subtitulo, fecha_inicio, zona_horaria, modo_prueba)
 VALUES (
