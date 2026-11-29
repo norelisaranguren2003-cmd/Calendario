@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin - Calendario de Adviento</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{--bg:#090D16;--panel:#121b29;--panel2:#182334;--gold:#D4AF37;--gold-light:#F3E5AB;--text:#F7F1E3;--muted:#B7AA98;--border:rgba(212,175,55,.2);--danger:#f87171;--ok:#4ade80}
+    *{box-sizing:border-box;margin:0;padding:0} body{font-family:'Montserrat',system-ui,sans-serif;background:radial-gradient(ellipse at 15% 0%,rgba(30,122,76,.3),transparent 45%),radial-gradient(ellipse at 90% 10%,rgba(178,29,40,.25),transparent 45%),linear-gradient(180deg,#123326,#0b1f1a 45%,#090d16);background-attachment:fixed;color:var(--text);min-height:100vh;padding:24px}
+    .wrap{width:min(1100px,100%);margin:0 auto}.card{background:radial-gradient(circle at 100% 0%,rgba(178,29,40,.1),transparent 50%),linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--border);border-radius:16px;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.35);margin-bottom:20px}
+    h1,h2{font-family:'Cormorant Garamond',serif;font-weight:600} h1{font-size:clamp(2rem,4vw,3rem);color:var(--gold-light);margin-bottom:.25rem} h2{font-size:1.6rem;margin-bottom:1rem}
+    p.muted{color:var(--muted);font-size:.92rem;line-height:1.6} .row{display:grid;grid-template-columns:repeat(2,1fr);gap:14px} .row-3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+    label{display:block;font-size:.74rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:.45rem;font-weight:600}
+    input,select,textarea{width:100%;padding:.85rem .9rem;border-radius:10px;border:1px solid rgba(212,175,55,.16);background:rgba(255,255,255,.03);color:var(--text);font:inherit}
+    input:focus,select:focus,textarea:focus{outline:2px solid rgba(212,175,55,.35);border-color:rgba(212,175,55,.45)}
+    textarea{min-height:140px;resize:vertical;line-height:1.6} .field{margin-bottom:14px}
+    .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px}
+    .btn{padding:.85rem 1.2rem;border-radius:999px;border:1px solid rgba(212,175,55,.3);background:transparent;color:var(--gold-light);font-weight:600;cursor:pointer;font:inherit}
+    .btn.primary{background:linear-gradient(135deg,#f3e5ab,#d4af37,#c9a227);color:#1a1205;border-color:transparent}
+    .btn:hover{filter:brightness(1.05)} .btn:disabled{opacity:.6;cursor:not-allowed}
+    .status{margin-top:12px;font-size:.9rem;min-height:1.4em}.status.err{color:var(--danger)}.status.ok{color:var(--ok)}
+    .preview{margin-top:10px;border-radius:12px;overflow:hidden;border:1px solid rgba(212,175,55,.15);background:#0a101a;max-width:320px}
+    .preview img{width:100%;max-height:220px;object-fit:cover;display:block}
+    .topbar{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:20px}
+    .pill{display:inline-flex;gap:.5rem;align-items:center;padding:.45rem .8rem;border-radius:999px;border:1px solid rgba(212,175,55,.2);font-size:.75rem;color:var(--muted)}
+    .hidden{display:none!important}
+    @media (max-width:760px){.row,.row-3{grid-template-columns:1fr}.topbar{flex-direction:column}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <h1>Panel de Administración</h1>
+        <p class="muted">Crea o actualiza los 24 días del calendario. Sube fotos, poemas y detalles especiales.</p>
+      </div>
+      <div class="pill">API protegida con <strong>ADMIN_PASSWORD</strong></div>
+    </div>
+
+    <section class="card">
+      <h2>Acceso</h2>
+      <div class="row">
+        <div class="field">
+          <label for="admin-password">Contraseña de administrador</label>
+          <input id="admin-password" type="password" autocomplete="current-password" placeholder="ADMIN_PASSWORD del .env">
+        </div>
+        <div class="field">
+          <label for="calendario-id">Calendario</label>
+          <div style="display:flex;gap:10px">
+            <select id="calendario-id" style="flex:1"></select>
+            <button id="load-cal" class="btn" type="button">Cargar</button>
+          </div>
+        </div>
+      </div>
+      <div class="actions">
+        <label style="display:flex;gap:.6rem;align-items:center;text-transform:none;letter-spacing:0;font-size:.85rem;color:var(--text);margin:0">
+          <input id="modo-prueba" type="checkbox" style="width:auto"> Modo prueba (desbloquea todos los días)
+        </label>
+        <button id="save-modo" class="btn" type="button">Guardar modo</button>
+      </div>
+      <div id="auth-status" class="status"></div>
+    </section>
+
+    <section class="card">
+      <h2>Editar día</h2>
+      <form id="day-form">
+        <div class="row-3">
+          <div class="field">
+            <label for="numero-dia">Día (1-24)</label>
+            <select id="numero-dia"></select>
+          </div>
+          <div class="field">
+            <label for="fecha-desbloqueo">Fecha de desbloqueo</label>
+            <input id="fecha-desbloqueo" type="date" required>
+          </div>
+          <div class="field">
+            <label for="titulo-dia">Título del día</label>
+            <input id="titulo-dia" type="text" maxlength="150" required placeholder="Ej: Noche dorada">
+          </div>
+        </div>
+        <div class="field">
+          <label for="poema">Poema / carta</label>
+          <textarea id="poema" placeholder="Escribe aquí el poema o mensaje..."></textarea>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label for="foto">Subir foto (jpg, png, webp, gif, avif)</label>
+            <input id="foto" type="file" accept="image/*">
+            <div class="field" style="margin-top:10px;margin-bottom:0">
+              <label for="foto-url">O URL/ruta de foto existente</label>
+              <input id="foto-url" type="text" placeholder="/uploads/... o https://...">
+            </div>
+          </div>
+          <div class="field">
+            <label for="pie-de-foto">Pie de foto</label>
+            <input id="pie-de-foto" type="text" maxlength="255" placeholder="Un recuerdo especial...">
+            <div id="preview" class="preview hidden"><img id="preview-img" alt="Vista previa"></div>
+          </div>
+        </div>
+        <div class="field">
+          <label for="detalle-extra">Detalle extra (vale, canción, recuerdo, nota)</label>
+          <input id="detalle-extra" type="text" maxlength="500" placeholder="Ej: Vale: Una cena preparada por mí">
+        </div>
+        <div class="actions">
+          <button class="btn primary" type="submit" id="save-btn">Guardar día</button>
+          <span id="current-state" class="pill">Sin cargar</span>
+        </div>
+        <div id="form-status" class="status"></div>
+      </form>
+    </section>
+  </div>
+
+  <script>
+  (() => {
+    const $ = (id) => document.getElementById(id);
+    const passEl = $('admin-password'), calSel = $('calendario-id'), daySel = $('numero-dia');
+    const form = $('day-form'), status = $('form-status'), authStatus = $('auth-status');
+    const preview = $('preview'), previewImg = $('preview-img');
+    let days = [];
+
+    for(let i=1;i<=24;i++){ const o=document.createElement('option'); o.value=String(i); o.textContent=`Día ${i}`; daySel.appendChild(o); }
+
+    function setStatus(el, msg, ok=false){ el.textContent = msg; el.className = 'status ' + (ok ? 'ok' : msg ? 'err' : ''); }
+    function pass(){ return passEl.value.trim(); }
+    function calId(){ return Number(calSel.value || 1); }
+    function headers(json=false){ const h = {'x-admin-password': pass()}; if(json) h['Content-Type']='application/json'; return h; }
+
+    async function loadCalendarios(){
+      setStatus(authStatus, 'Cargando calendarios...');
+      try{
+        const res = await fetch('/api/admin/calendarios', { headers: headers() });
+        const data = await res.json();
+        if(!res.ok) throw new Error(data.error || 'Error al cargar');
+        calSel.innerHTML = '';
+        data.forEach(c => { const o=document.createElement('option'); o.value=c.id; o.textContent=`#${c.id} - ${c.titulo}`; calSel.appendChild(o); });
+        if(!data.length){ const o=document.createElement('option'); o.value='1'; o.textContent='#1'; calSel.appendChild(o); }
+        setStatus(authStatus, 'Calendarios cargados.', true);
+        await loadDays();
+      }catch(e){ setStatus(authStatus, e.message); }
+    }
+
+    async function loadDays(){
+      setStatus(authStatus, 'Cargando días...');
+      try{
+        const res = await fetch(`/api/admin/calendario/${calId()}/dias`, { headers: headers() });
+        const data = await res.json();
+        if(!res.ok) throw new Error(data.error || 'Error al cargar días');
+        days = data;
+        setStatus(authStatus, `Días cargados para calendario ${calId()}.`, true);
+        fillForm(Number(daySel.value));
+      }catch(e){ setStatus(authStatus, e.message); }
+    }
+
+    function fillForm(num){
+      const d = days.find(x => Number(x.numero_dia) === Number(num));
+      $('titulo-dia').value = d?.titulo_dia || '';
+      $('poema').value = d?.poema || '';
+      $('pie-de-foto').value = d?.pie_de_foto || '';
+      $('detalle-extra').value = d?.detalle_extra || '';
+      $('fecha-desbloqueo').value = (d?.fecha_desbloqueo || '').slice(0,10);
+      $('foto-url').value = d?.foto_url || '';
+      $('foto').value = '';
+      if(d?.foto_url){ previewImg.src = d.foto_url; preview.classList.remove('hidden'); } else { preview.classList.add('hidden'); previewImg.removeAttribute('src'); }
+      $('current-state').textContent = d ? (d.abierto ? `Día ${num}: abierto` : `Día ${num}: guardado`) : `Día ${num}: nuevo`;
+    }
+
+    daySel.addEventListener('change', () => fillForm(Number(daySel.value)));
+    calSel.addEventListener('change', loadDays);
+    $('load-cal').addEventListener('click', loadCalendarios);
+    $('foto').addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if(f){ previewImg.src = URL.createObjectURL(f); preview.classList.remove('hidden'); }
+    });
+
+    $('save-modo').addEventListener('click', async () => {
+      try{
+        const res = await fetch(`/api/admin/calendario/${calId()}/modo-prueba`, {
+          method:'POST', headers: headers(true),
+          body: JSON.stringify({ modo_prueba: $('modo-prueba').checked })
+        });
+        const data = await res.json();
+        if(!res.ok) throw new Error(data.error || 'Error');
+        setStatus(authStatus, `Modo prueba ${data.modo_prueba ? 'activado' : 'desactivado'}.`, true);
+      }catch(e){ setStatus(authStatus, e.message); }
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      setStatus(status, 'Guardando...');
+      $('save-btn').disabled = true;
+      try{
+        const num = Number(daySel.value);
+        const fd = new FormData();
+        fd.append('admin_password', pass());
+        fd.append('titulo_dia', $('titulo-dia').value.trim());
+        fd.append('poema', $('poema').value.trim());
+        fd.append('pie_de_foto', $('pie-de-foto').value.trim());
+        fd.append('detalle_extra', $('detalle-extra').value.trim());
+        fd.append('fecha_desbloqueo', $('fecha-desbloqueo').value);
+        fd.append('foto_url', $('foto-url').value.trim());
+        const file = $('foto').files?.[0];
+        if(file) fd.append('foto', file);
+        const res = await fetch(`/api/admin/calendario/${calId()}/dia/${num}`, { method:'POST', headers:{'x-admin-password': pass()}, body: fd });
+        const data = await res.json();
+        if(!res.ok) throw new Error(data.error || 'No se pudo guardar');
+        setStatus(status, `Día ${num} guardado correctamente.`, true);
+        await loadDays();
+        daySel.value = String(num);
+        fillForm(num);
+      }catch(err){ setStatus(status, err.message); }
+      finally{ $('save-btn').disabled = false; }
+    });
+
+    // Convenience: load if password exists in localStorage
+    const saved = localStorage.getItem('adviento_admin_pass');
+    if(saved) passEl.value = saved;
+    passEl.addEventListener('change', () => localStorage.setItem('adviento_admin_pass', passEl.value));
+  })();
+  </script>
+</body>
+</html>

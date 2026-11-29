@@ -35,7 +35,7 @@ Calendario/
    ```bash
    copy .env.example .env
    ```
-   Edita `.env` con tus credenciales MySQL y `DEFAULT_CALENDARIO_ID`.
+   Edita `.env` con tus credenciales MySQL, `DEFAULT_CALENDARIO_ID` y `ADMIN_PASSWORD` (clave exigida por el panel `/admin`).
 
 3. **Crear base de datos y tablas**
    ```bash
@@ -68,6 +68,7 @@ Calendario/
 ## Personalización
 
 - **Contenido**: edita filas en `dias_calendario` (título, poema, foto_url, pie_de_foto, detalle_extra, fecha_desbloqueo).
+- **Clave del admin**: define `ADMIN_PASSWORD` en `.env` (o como variable de entorno en el servidor) y escríbela en el panel `/admin`; sin clave, las rutas `/api/admin/*` responden error.
 - **Modo prueba**: `UPDATE calendarios SET modo_prueba = TRUE WHERE id = 1;`
 - **Fecha de inicio**: actualiza `fecha_inicio` en `calendarios` y las `fecha_desbloqueo` de los 24 días.
 - **Fotos locales**: coloca archivos en `public/fotos/` y usa `foto_url` como `fotos/mi-foto.jpg`.

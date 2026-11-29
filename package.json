@@ -1,16 +1,18 @@
 {
-  "name": "calendario-romantico",
+  "name": "calendario-adviento-romantico",
   "version": "1.0.0",
-  "description": "Calendario romántico de 24 días con Node.js y MySQL",
+  "description": "Calendario de Adviento Romántico de 24 días - Node.js, Express, MySQL",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js"
   },
   "dependencies": {
-    "cors": "^2.8.5",
+    "cloudinary": "^2.11.0",
     "dotenv": "^16.4.5",
     "express": "^4.21.0",
-    "mysql2": "^3.11.0"
+    "multer": "^1.4.5-lts.1",
+    "mysql2": "^3.11.0",
+    "streamifier": "^0.1.1"
   }
 }
