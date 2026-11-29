@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Calendario romántico de 24 días - Una experiencia especial">
+  <title>24 Días Contigo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Fondo ambiental -->
+  <div class="ambient ambient-a" aria-hidden="true"></div>
+  <div class="ambient ambient-b" aria-hidden="true"></div>
+
+  <!-- ========== PORTADA / LANDING ========== -->
+  <section id="landing" class="landing" aria-label="Portada">
+    <div class="landing-content">
+      <p class="landing-eyebrow">Una experiencia hecha para ti</p>
+      <h1 class="landing-title">24 Días <span>Contigo</span></h1>
+      <p class="landing-subtitle">
+        Cada día guarda un detalle, una palabra y un recuerdo.
+        Tómate tu tiempo, abre cada uno cuando llegue su momento.
+      </p>
+      <div class="landing-divider" aria-hidden="true">
+        <span></span><i class="diamond"></i><span></span>
+      </div>
+      <button id="enter-btn" class="btn-primary" type="button">
+        <span>Entrar al calendario</span>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+      </button>
+    </div>
+    <p class="landing-footer">Con todo mi cariño</p>
+  </section>
+
+  <!-- ========== VISTA CALENDARIO ========== -->
+  <main id="calendar-view" class="calendar-view hidden" aria-label="Calendario de 24 días">
+    <header class="calendar-header">
+      <p class="header-eyebrow">Calendario de Adviento</p>
+      <h2 class="header-title">24 Días Contigo</h2>
+      <p class="header-subtitle">Un detalle por día. Descubre lo que he preparado para ti.</p>
+    </header>
+
+    <div class="calendar-meta">
+      <div class="progress-wrap" aria-label="Progreso">
+        <div class="progress-label">
+          <span>Progreso</span>
+          <span id="progress-text">0 / 24 descubiertos</span>
+        </div>
+        <div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="24" aria-valuenow="0">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <section class="grid-wrap" aria-label="Días del calendario">
+      <div id="calendar-grid" class="calendar-grid"></div>
+    </section>
+
+    <footer class="calendar-footer">
+      <p>Hecho con intención, para ti.</p>
+    </footer>
+  </main>
+
+  <!-- ========== MODAL DE DÍA ========== -->
+  <div id="modal-overlay" class="modal-overlay" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <button id="modal-close" class="modal-close" type="button" aria-label="Cerrar">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+      <div class="modal-header">
+        <p id="modal-day" class="modal-day"></p>
+        <h3 id="modal-title" class="modal-title"></h3>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ========== TOAST ========== -->
+  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true">
+    <div class="toast-icon" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 1 1 8 0v3"/></svg>
+    </div>
+    <p id="toast-message" class="toast-message"></p>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
