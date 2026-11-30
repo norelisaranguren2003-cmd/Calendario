@@ -119,7 +119,7 @@ Ejecuta una sola vez:
 npm run db:init
 ```
 
-El script crea la base `calendario_romantico`, las tablas y los 24 días solo si la base está vacía. Si prefieres no usar tu equipo, puedes pegar `schema.sql` y luego `seed.sql` en el editor SQL de TiDB Cloud (una sola vez).
+El script crea la base `calendario_romantico`, las tablas y los 24 días solo si la base está vacía. Si prefieres no usar tu equipo, puedes pegar `schema.sql` y luego `seed.sql` en el editor SQL de TiDB Cloud (una sola vez). Al iniciar el servidor (también en Render) se agrega automáticamente la columna `desbloqueado` si tu base ya existía, así que no necesitas migrarla a mano.
 
 ### Paso 4: desplegar en Render
 
@@ -183,24 +183,28 @@ El script crea la base `calendario_romantico`, las tablas y los 24 días solo si
 ## API
 
 - `GET /healthz` — Estado del servicio y de la base de datos.
-- `GET /api/calendario/:id` — Calendario y sus 24 días (con `desbloqueado` calculado en el servidor).
+- `GET /api/admin/config` — Indica si `ADMIN_PASSWORD` está configurado (sin revelarlo).
+- `GET /api/calendario/:id` — Calendario y sus 24 días (con `desbloqueado` tal como lo dejó el admin).
 - `GET /api/calendario/:id/dia/:num` — Un día; responde `403` si sigue bloqueado.
-- `POST /api/calendario/:id/dia/:num/abrir` — Marca el día como abierto (solo si está desbloqueado).
+- `POST /api/calendario/:id/dia/:num/abrir` — Marca el día como abierto (solo si el admin lo desbloqueó).
 - `GET /api/admin/calendarios` — Lista de calendarios (requiere `x-admin-password`).
 - `GET /api/admin/calendario/:id/dias` — Días para edición (requiere `x-admin-password`).
 - `POST /api/admin/calendario/:id/dia/:num` — Crea/actualiza un día, con foto opcional (requiere `x-admin-password`).
-- `POST /api/admin/calendario/:id/modo-prueba` — Activa/desactiva el modo prueba (requiere `x-admin-password`).
+- `POST /api/admin/calendario/:id/dia/:num/desbloquear` — `{ "desbloqueado": true|false }` (requiere `x-admin-password`).
+- `POST /api/admin/calendario/:id/desbloquear-todos` — `{ "desbloqueado": true|false }` (requiere `x-admin-password`).
+- `POST /api/admin/calendario/:id/dia/:num/cerrar` — Quita la marca de abierto (requiere `x-admin-password`).
 
 ## Lógica de desbloqueo
 
-- El servidor calcula `desbloqueado` comparando la fecha actual en la zona horaria del calendario (`calendarios.zona_horaria`) con `fecha_desbloqueo`.
-- Si `calendarios.modo_prueba = TRUE`, todos los días se devuelven desbloqueados y no se marcan como abiertos.
+- **Solo el administrador decide** qué regalos están desbloqueados, desde `/admin` → «Control de regalos». La fecha `fecha_desbloqueo` es solo una referencia y ya no desbloquea nada automáticamente.
+- Un regalo sigue bloqueado hasta que el admin lo desbloquea; al desbloquearlo **no** se marca como abierto.
+- «Ver regalo» en el panel muestra el contenido sin llamar a `/abrir`, así que revisarlo no cambia su estado. Si ya se marcó como abierto, usa «Marcar cerrado».
 - La columna `detalle_extra` acepta `"Tipo: contenido"`, donde Tipo es `Vale`, `Cancion`, `Recuerdo` o `Nota`; el frontend lo renderiza con icono.
 
 ## Personalización
 
 - **Contenido**: edítalo desde `/admin` o directamente en `dias_calendario` (título, poema, foto_url, pie_de_foto, detalle_extra, fecha_desbloqueo).
 - **Fecha de inicio**: actualiza `fecha_inicio` en `calendarios`; el panel calcula la fecha sugerida de cada día al crear uno nuevo.
-- **Clave del admin**: define `ADMIN_PASSWORD` en `.env` o en Render.
-- **Modo prueba**: usa el checkbox del panel o `UPDATE calendarios SET modo_prueba = TRUE WHERE id = 1;`.
+- **Clave del admin**: define `ADMIN_PASSWORD` en `.env` o en Render (Dashboard → Environment). Si cambia, Render redespliega automáticamente. Escribe la contraseña exacta en `/admin`, sin espacios extra.
+- **Desbloqueo**: entra a `/admin`, carga el calendario y usa «Desbloquear» / «Desbloquear todos». Para corregir un regalo abierto por error, «Marcar cerrado».
 - **Fotos locales**: si no usas Cloudinary, coloca archivos en `public/fotos/` y usa `foto_url` como `fotos/mi-foto.jpg` (en Render Free se pierden al reiniciar).

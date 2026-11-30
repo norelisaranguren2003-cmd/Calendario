@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS dias_calendario (
   pie_de_foto VARCHAR(255),
   detalle_extra VARCHAR(500),
   fecha_desbloqueo DATE NOT NULL,
+  desbloqueado BOOLEAN NOT NULL DEFAULT FALSE,
   abierto BOOLEAN NOT NULL DEFAULT FALSE,
   abierto_en DATETIME NULL,
   UNIQUE KEY uq_calendario_dia (calendario_id, numero_dia),

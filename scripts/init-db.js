@@ -105,6 +105,16 @@ async function main() {
     const schemaCount = await runSql(connection, readSql("schema.sql"));
     console.log(`Esquema aplicado correctamente (${schemaCount} sentencias).`);
 
+    const [[{ total: columnas }]] = await connection.query(
+      `SELECT COUNT(*) AS total FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'dias_calendario' AND COLUMN_NAME = 'desbloqueado'`,
+      [DB_NAME]
+    );
+    if (!Number(columnas)) {
+      await connection.query("ALTER TABLE dias_calendario ADD COLUMN desbloqueado BOOLEAN NOT NULL DEFAULT FALSE");
+      console.log("Columna desbloqueado agregada a dias_calendario.");
+    }
+
     const [[{ total }]] = await connection.query(
       `SELECT COUNT(*) AS total FROM \`${DB_NAME.replace(/`/g, "``")}\`.calendarios`
     );

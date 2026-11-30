@@ -6,6 +6,7 @@ const multer = require("multer");
 const cloudinary = require("cloudinary").v2;
 const streamifier = require("streamifier");
 const pool = require("./db");
+const { DB_NAME } = require("./db-config");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -110,8 +111,9 @@ function rateLimit(scope, max, windowMs, shouldCount = () => true) {
 }
 
 const adminRateLimit = rateLimit("admin", 10, 15 * 60 * 1000, (req) => {
+  if (!ADMIN_PASSWORD) return false;
   const pass = req.get("x-admin-password");
-  return !ADMIN_PASSWORD || !pass || !safeEqual(pass, ADMIN_PASSWORD);
+  return !pass || !safeEqual(pass, ADMIN_PASSWORD);
 });
 const publicRateLimit = rateLimit("abrir", 120, 60 * 1000);
 
@@ -136,6 +138,7 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: "32kb" }));
 app.use(express.urlencoded({ extended: true, limit: "32kb" }));
 app.use(express.static(path.join(__dirname, "public"), { index: false, dotfiles: "deny" }));
+app.get("/api/admin/config", (_req, res) => res.json({ adminPasswordConfigured: Boolean(ADMIN_PASSWORD) }));
 app.use("/api/admin", adminRateLimit);
 
 app.get("/healthz", async (_req, res) => {
@@ -161,9 +164,8 @@ function toDateString(value) {
   return String(value).slice(0, 10);
 }
 
-function isUnlocked(dayRow, calendario) {
-  if (calendario.modo_prueba) return true;
-  return todayInZone(calendario.zona_horaria) >= toDateString(dayRow.fecha_desbloqueo);
+function isUnlocked(dayRow) {
+  return !!dayRow.desbloqueado;
 }
 
 function parseExtra(detalle) {
@@ -180,8 +182,8 @@ function parseExtra(detalle) {
   return { tipo: "nota", titulo: "Detalle especial", contenido: raw };
 }
 
-function toPublicDay(row, calendario) {
-  const unlocked = isUnlocked(row, calendario);
+function toPublicDay(row) {
+  const unlocked = isUnlocked(row);
   const base = {
     id: row.id,
     dia: row.numero_dia,
@@ -227,7 +229,7 @@ app.get("/api/calendario/:id", async (req, res) => {
     if (!calendario) return res.status(404).json({ error: "Calendario no encontrado." });
     const [dias] = await pool.query(
       `SELECT id, numero_dia, titulo_dia, poema, foto_url, pie_de_foto, detalle_extra,
-              fecha_desbloqueo, abierto, abierto_en
+              fecha_desbloqueo, desbloqueado, abierto, abierto_en
        FROM dias_calendario WHERE calendario_id = ? ORDER BY numero_dia ASC`,
       [id]
     );
@@ -238,10 +240,9 @@ app.get("/api/calendario/:id", async (req, res) => {
         subtitulo: calendario.subtitulo,
         fechaInicio: toDateString(calendario.fecha_inicio),
         zonaHoraria: calendario.zona_horaria,
-        modoPrueba: !!calendario.modo_prueba,
         hoy: todayInZone(calendario.zona_horaria),
       },
-      dias: dias.map((r) => toPublicDay(r, calendario)),
+      dias: dias.map((r) => toPublicDay(r)),
     });
   } catch (err) {
     console.error(err);
@@ -260,12 +261,12 @@ app.get("/api/calendario/:id/dia/:num", async (req, res) => {
     if (!calendario) return res.status(404).json({ error: "Calendario no encontrado." });
     const [[row]] = await pool.query(
       `SELECT id, numero_dia, titulo_dia, poema, foto_url, pie_de_foto, detalle_extra,
-              fecha_desbloqueo, abierto, abierto_en
+              fecha_desbloqueo, desbloqueado, abierto, abierto_en
        FROM dias_calendario WHERE calendario_id = ? AND numero_dia = ?`,
       [id, num]
     );
     if (!row) return res.status(404).json({ error: "Día no encontrado." });
-    const payload = toPublicDay(row, calendario);
+    const payload = toPublicDay(row);
     if (!payload.desbloqueado) return res.status(403).json({ error: "Día bloqueado.", fechaDesbloqueo: payload.fechaDesbloqueo });
     res.json(payload);
   } catch (err) {
@@ -284,12 +285,12 @@ app.post("/api/calendario/:id/dia/:num/abrir", publicRateLimit, async (req, res)
     const calendario = await getCalendario(id);
     if (!calendario) return res.status(404).json({ error: "Calendario no encontrado." });
     const [[row]] = await pool.query(
-      "SELECT id, fecha_desbloqueo, abierto FROM dias_calendario WHERE calendario_id = ? AND numero_dia = ?",
+      "SELECT id, desbloqueado, abierto FROM dias_calendario WHERE calendario_id = ? AND numero_dia = ?",
       [id, num]
     );
     if (!row) return res.status(404).json({ error: "Día no encontrado." });
-    if (!isUnlocked(row, calendario)) return res.status(403).json({ error: "Día bloqueado." });
-    if (!calendario.modo_prueba && !row.abierto) {
+    if (!isUnlocked(row)) return res.status(403).json({ error: "Día bloqueado." });
+    if (!row.abierto) {
       await pool.query("UPDATE dias_calendario SET abierto = TRUE, abierto_en = NOW() WHERE id = ?", [row.id]);
     }
     const [[updated]] = await pool.query("SELECT abierto, abierto_en FROM dias_calendario WHERE id = ?", [row.id]);
@@ -316,11 +317,17 @@ app.get("/api/admin/calendario/:id/dias", requireAdmin, async (req, res) => {
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "ID inválido." });
   try {
     const [rows] = await pool.query(
-      `SELECT id, numero_dia, titulo_dia, poema, foto_url, pie_de_foto, detalle_extra, fecha_desbloqueo, abierto, abierto_en
+      `SELECT id, numero_dia, titulo_dia, poema, foto_url, pie_de_foto, detalle_extra,
+              fecha_desbloqueo, desbloqueado, abierto, abierto_en
        FROM dias_calendario WHERE calendario_id = ? ORDER BY numero_dia ASC`,
       [id]
     );
-    res.json(rows.map((r) => ({ ...r, fecha_desbloqueo: toDateString(r.fecha_desbloqueo), abierto: !!r.abierto })));
+    res.json(rows.map((r) => ({
+      ...r,
+      fecha_desbloqueo: toDateString(r.fecha_desbloqueo),
+      desbloqueado: !!r.desbloqueado,
+      abierto: !!r.abierto,
+    })));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Error interno del servidor." });
@@ -383,24 +390,75 @@ app.post("/api/admin/calendario/:id/dia/:num", requireAdmin, upload.single("foto
       );
     }
     const [[saved]] = await pool.query(
-      `SELECT id, numero_dia, titulo_dia, poema, foto_url, pie_de_foto, detalle_extra, fecha_desbloqueo, abierto, abierto_en
+      `SELECT id, numero_dia, titulo_dia, poema, foto_url, pie_de_foto, detalle_extra,
+              fecha_desbloqueo, desbloqueado, abierto, abierto_en
        FROM dias_calendario WHERE calendario_id = ? AND numero_dia = ?`,
       [id, num]
     );
-    res.json({ ok: true, dia: { ...saved, fecha_desbloqueo: toDateString(saved.fecha_desbloqueo), abierto: !!saved.abierto } });
+    res.json({ ok: true, dia: {
+      ...saved,
+      fecha_desbloqueo: toDateString(saved.fecha_desbloqueo),
+      desbloqueado: !!saved.desbloqueado,
+      abierto: !!saved.abierto,
+    } });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Error interno del servidor." });
   }
 });
 
-app.post("/api/admin/calendario/:id/modo-prueba", requireAdmin, async (req, res) => {
+function parseDayParams(req) {
   const id = Number(req.params.id);
-  const modo = req.body?.modo_prueba === true || req.body?.modo_prueba === "true";
-  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "ID inválido." });
+  const num = Number(req.params.num);
+  if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(num) || num < 1 || num > 24) return null;
+  return { id, num };
+}
+
+function parseBool(value) {
+  return value === true || value === "true" || value === 1 || value === "1";
+}
+
+app.post("/api/admin/calendario/:id/dia/:num/desbloquear", requireAdmin, async (req, res) => {
+  const params = parseDayParams(req);
+  if (!params) return res.status(400).json({ error: "Parámetros inválidos." });
+  const desbloqueado = parseBool(req.body?.desbloqueado);
   try {
-    await pool.query("UPDATE calendarios SET modo_prueba = ? WHERE id = ?", [modo, id]);
-    res.json({ ok: true, modo_prueba: modo });
+    const [[row]] = await pool.query(
+      "SELECT id FROM dias_calendario WHERE calendario_id = ? AND numero_dia = ?",
+      [params.id, params.num]
+    );
+    if (!row) return res.status(404).json({ error: "Guarda el día antes de desbloquearlo." });
+    await pool.query("UPDATE dias_calendario SET desbloqueado = ? WHERE id = ?", [desbloqueado ? 1 : 0, row.id]);
+    res.json({ ok: true, desbloqueado });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Error interno del servidor." });
+  }
+});
+
+app.post("/api/admin/calendario/:id/desbloquear-todos", requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "ID inválido." });
+  const desbloqueado = parseBool(req.body?.desbloqueado);
+  try {
+    await pool.query("UPDATE dias_calendario SET desbloqueado = ? WHERE calendario_id = ?", [desbloqueado ? 1 : 0, id]);
+    res.json({ ok: true, desbloqueado });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Error interno del servidor." });
+  }
+});
+
+app.post("/api/admin/calendario/:id/dia/:num/cerrar", requireAdmin, async (req, res) => {
+  const params = parseDayParams(req);
+  if (!params) return res.status(400).json({ error: "Parámetros inválidos." });
+  try {
+    const result = await pool.query(
+      "UPDATE dias_calendario SET abierto = FALSE, abierto_en = NULL WHERE calendario_id = ? AND numero_dia = ?",
+      [params.id, params.num]
+    );
+    if (!result[0].affectedRows) return res.status(404).json({ error: "Día no encontrado." });
+    res.json({ ok: true, abierto: false });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Error interno del servidor." });
@@ -423,25 +481,47 @@ app.use((err, _req, res, _next) => {
 app.get("/admin", (_req, res) => res.sendFile(path.join(__dirname, "public", "admin.html")));
 app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
-const server = app.listen(PORT, () => {
-  console.log(`Calendario en http://localhost:${PORT}`);
-  console.log(`Admin en http://localhost:${PORT}/admin`);
-  console.log(`API: http://localhost:${PORT}/api/calendario/${DEFAULT_CALENDARIO_ID}`);
-  console.log(`Cloudinary: ${cloudinaryReady ? "configurado" : "no configurado (subidas deshabilitadas)"}`);
-});
-
-function shutdown(signal) {
-  console.log(`${signal} recibido, cerrando servidor...`);
-  server.close(async () => {
-    try {
-      await pool.end();
-    } catch (err) {
-      console.error(err.message);
-    }
-    process.exit(0);
-  });
-  setTimeout(() => process.exit(1), 10000).unref();
+async function ensureSchema() {
+  const [[{ total }]] = await pool.query(
+    `SELECT COUNT(*) AS total FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'dias_calendario' AND COLUMN_NAME = 'desbloqueado'`,
+    [DB_NAME]
+  );
+  if (Number(total)) return;
+  await pool.query("ALTER TABLE dias_calendario ADD COLUMN desbloqueado BOOLEAN NOT NULL DEFAULT FALSE");
+  console.log("Esquema actualizado: columna desbloqueado agregada.");
 }
 
-process.on("SIGTERM", () => shutdown("SIGTERM"));
-process.on("SIGINT", () => shutdown("SIGINT"));
+async function start() {
+  try {
+    await ensureSchema();
+  } catch (err) {
+    console.error("No se pudo preparar la base de datos:", err.message);
+    process.exit(1);
+  }
+
+  const server = app.listen(PORT, () => {
+    console.log(`Calendario en http://localhost:${PORT}`);
+    console.log(`Admin en http://localhost:${PORT}/admin`);
+    console.log(`API: http://localhost:${PORT}/api/calendario/${DEFAULT_CALENDARIO_ID}`);
+    console.log(`Cloudinary: ${cloudinaryReady ? "configurado" : "no configurado (subidas deshabilitadas)"}`);
+  });
+
+  function shutdown(signal) {
+    console.log(`${signal} recibido, cerrando servidor...`);
+    server.close(async () => {
+      try {
+        await pool.end();
+      } catch (err) {
+        console.error(err.message);
+      }
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10000).unref();
+  }
+
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
+}
+
+start();

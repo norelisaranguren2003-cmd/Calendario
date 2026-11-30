@@ -27,7 +27,25 @@
     .topbar{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:20px}
     .pill{display:inline-flex;gap:.5rem;align-items:center;padding:.45rem .8rem;border-radius:999px;border:1px solid rgba(212,175,55,.2);font-size:.75rem;color:var(--muted)}
     .hidden{display:none!important}
-    @media (max-width:760px){.row,.row-3{grid-template-columns:1fr}.topbar{flex-direction:column}}
+    .pw-wrap{display:flex;gap:8px;align-items:flex-end}
+    .pw-wrap input{flex:1}
+    .pw-toggle{white-space:nowrap;padding:.7rem .9rem;font-size:.75rem}
+    .gift-list{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+    .gift-item{padding:12px;border:1px solid rgba(212,175,55,.16);border-radius:12px;background:rgba(255,255,255,.025);display:flex;flex-direction:column;gap:8px}
+    .gift-item.unlocked{border-color:rgba(74,222,128,.35);background:rgba(74,222,128,.05)}
+    .gift-item.opened{border-color:rgba(212,175,55,.45)}
+    .gift-item .gift-num{font-family:'Cormorant Garamond',serif;font-size:1.55rem;color:var(--gold-light);line-height:1}
+    .gift-item .gift-state{font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+    .gift-item .btn{padding:.5rem .7rem;font-size:.72rem;border-radius:8px;width:100%}
+    .modal-overlay{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(5,8,15,.78);backdrop-filter:blur(6px)}
+    .modal-card{position:relative;width:min(680px,100%);max-height:86vh;overflow:auto;border-radius:16px;border:1px solid var(--border);background:linear-gradient(180deg,#173a2c,#0b1a16);padding:32px}
+    .modal-card h2{color:var(--gold-light);margin-bottom:14px}
+    .modal-card .close{position:absolute;top:14px;right:14px;width:36px;height:36px;border-radius:50%;border:1px solid var(--border);color:var(--gold-light);cursor:pointer;font-size:1.2rem}
+    .pv-poem{white-space:pre-line;font-family:'Cormorant Garamond',serif;font-size:1.25rem;line-height:1.7;margin:14px 0;color:#efe6d4}
+    .pv-extra{border:1px solid var(--border);border-radius:10px;padding:14px;margin-top:14px;font-size:.9rem}
+    .pv-photo img{width:100%;max-height:320px;object-fit:cover;border-radius:10px;border:1px solid var(--border)}
+    .pv-photo figcaption{font-size:.75rem;color:var(--muted);text-align:center;margin-top:6px}
+    @media (max-width:760px){.row,.row-3{grid-template-columns:1fr}.topbar{flex-direction:column}.gift-list{grid-template-columns:repeat(2,1fr)}}
   </style>
 </head>
 <body>
@@ -45,7 +63,10 @@
       <div class="row">
         <div class="field">
           <label for="admin-password">Contraseña de administrador</label>
-          <input id="admin-password" type="password" autocomplete="current-password" placeholder="ADMIN_PASSWORD del .env">
+          <div class="pw-wrap">
+            <input id="admin-password" type="password" autocomplete="current-password" placeholder="ADMIN_PASSWORD de Render">
+            <button id="pw-toggle" class="btn pw-toggle" type="button">Ver</button>
+          </div>
         </div>
         <div class="field">
           <label for="calendario-id">Calendario</label>
@@ -55,13 +76,20 @@
           </div>
         </div>
       </div>
-      <div class="actions">
-        <label style="display:flex;gap:.6rem;align-items:center;text-transform:none;letter-spacing:0;font-size:.85rem;color:var(--text);margin:0">
-          <input id="modo-prueba" type="checkbox" style="width:auto"> Modo prueba (desbloquea todos los días sin marcarlos como abiertos)
-        </label>
-        <button id="save-modo" class="btn" type="button">Guardar modo</button>
-      </div>
+      <p class="muted">Escribe la contraseña exactamente como está en Render (sin espacios al inicio ni al final). Ningún regalo se desbloquea por fecha: solo cuando tú lo indicas.</p>
       <div id="auth-status" class="status"></div>
+    </section>
+
+    <section class="card">
+      <h2>Control de regalos</h2>
+      <p class="muted">Bloquea o desbloquea cada regalo. Revisar un regalo con «Ver regalo» no lo marca como abierto para quien lo recibe.</p>
+      <div class="actions">
+        <button id="unlock-all" class="btn" type="button">Desbloquear todos</button>
+        <button id="lock-all" class="btn" type="button">Bloquear todos</button>
+        <button id="refresh-controls" class="btn" type="button">Actualizar estados</button>
+      </div>
+      <div id="gift-list" class="gift-list"></div>
+      <div id="control-status" class="status"></div>
     </section>
 
     <section class="card">
@@ -113,38 +141,71 @@
     </section>
   </div>
 
+  <div id="preview-modal" class="modal-overlay hidden" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="pv-title">
+      <button id="pv-close" class="close" type="button" aria-label="Cerrar">×</button>
+      <p id="pv-day" class="muted" style="letter-spacing:.2em;text-transform:uppercase;font-size:.7rem"></p>
+      <h2 id="pv-title"></h2>
+      <div id="pv-body"></div>
+    </div>
+  </div>
+
   <script>
   (() => {
     const $ = (id) => document.getElementById(id);
     const passEl = $('admin-password'), calSel = $('calendario-id'), daySel = $('numero-dia');
     const form = $('day-form'), status = $('form-status'), authStatus = $('auth-status');
+    const controlStatus = $('control-status'), giftList = $('gift-list');
     const preview = $('preview'), previewImg = $('preview-img');
+    const pvModal = $('preview-modal'), pvBody = $('pv-body');
     let days = [];
     let cals = [];
 
     for(let i=1;i<=24;i++){ const o=document.createElement('option'); o.value=String(i); o.textContent=`Día ${i}`; daySel.appendChild(o); }
 
     function setStatus(el, msg, ok=false){ el.textContent = msg; el.className = 'status ' + (ok ? 'ok' : msg ? 'err' : ''); }
-    function pass(){ return passEl.value.trim(); }
+    function pass(){ return passEl.value; }
     function calId(){ return Number(calSel.value || 1); }
     function headers(json=false){ const h = {'x-admin-password': pass()}; if(json) h['Content-Type']='application/json; charset=utf-8'; return h; }
+    function esc(s){ return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 
-    function syncModo(){
-      const cal = cals.find(c => Number(c.id) === calId());
-      $('modo-prueba').checked = !!cal?.modo_prueba;
+    function describeError(res, data){
+      const msg = String(data?.error || '');
+      if(res.status === 429) return 'Demasiados intentos. Espera unos minutos (o reinicia el servicio en Render) y vuelve a intentar.';
+      if(res.status === 401) return 'Contraseña de administrador incorrecta.';
+      if(res.status === 500 && /ADMIN_PASSWORD/i.test(msg)) return 'ADMIN_PASSWORD no está configurado en Render. Agrégalo en Environment y vuelve a desplegar.';
+      return msg || `Error ${res.status}`;
     }
+    async function readJson(res){
+      const data = await res.json().catch(()=>({}));
+      if(!res.ok) throw new Error(describeError(res, data));
+      return data;
+    }
+    async function checkConfig(){
+      try{
+        const data = await (await fetch('/api/admin/config')).json();
+        if(!data.adminPasswordConfigured){
+          setStatus(authStatus, 'ADMIN_PASSWORD no está configurado en Render. Agrégalo en Environment y vuelve a desplegar.');
+          $('load-cal').disabled = true;
+        }
+      }catch{}
+    }
+
+    $('pw-toggle').addEventListener('click', () => {
+      const show = passEl.type === 'password';
+      passEl.type = show ? 'text' : 'password';
+      $('pw-toggle').textContent = show ? 'Ocultar' : 'Ver';
+    });
 
     async function loadCalendarios(){
       setStatus(authStatus, 'Cargando calendarios...');
       try{
         const res = await fetch('/api/admin/calendarios', { headers: headers() });
-        const data = await res.json();
-        if(!res.ok) throw new Error(data.error || 'Error al cargar');
+        const data = await readJson(res);
         cals = data;
         calSel.innerHTML = '';
         data.forEach(c => { const o=document.createElement('option'); o.value=c.id; o.textContent=`#${c.id} - ${c.titulo}`; calSel.appendChild(o); });
         if(!data.length){ const o=document.createElement('option'); o.value='1'; o.textContent='#1'; calSel.appendChild(o); }
-        syncModo();
         setStatus(authStatus, 'Calendarios cargados.', true);
         await loadDays();
       }catch(e){ setStatus(authStatus, e.message); }
@@ -154,12 +215,10 @@
       setStatus(authStatus, 'Cargando días...');
       try{
         const res = await fetch(`/api/admin/calendario/${calId()}/dias`, { headers: headers() });
-        const data = await res.json();
-        if(!res.ok) throw new Error(data.error || 'Error al cargar días');
-        days = data;
-        syncModo();
+        days = await readJson(res);
         setStatus(authStatus, `Días cargados para calendario ${calId()}.`, true);
         fillForm(Number(daySel.value));
+        renderControls();
       }catch(e){ setStatus(authStatus, e.message); }
     }
 
@@ -181,29 +240,90 @@
       $('foto-url').value = d?.foto_url || '';
       $('foto').value = '';
       if(d?.foto_url){ previewImg.src = d.foto_url; preview.classList.remove('hidden'); } else { preview.classList.add('hidden'); previewImg.removeAttribute('src'); }
-      $('current-state').textContent = d ? (d.abierto ? `Día ${num}: abierto` : `Día ${num}: guardado`) : `Día ${num}: nuevo`;
+      $('current-state').textContent = d ? `Día ${num}: ${d.desbloqueado ? 'desbloqueado' : 'bloqueado'}${d.abierto ? ' · abierto' : ''}` : `Día ${num}: nuevo`;
     }
+
+    function renderControls(){
+      giftList.innerHTML = '';
+      for(let num=1; num<=24; num++){
+        const d = days.find(x => Number(x.numero_dia) === num);
+        const item = document.createElement('div');
+        item.className = 'gift-item' + (d?.desbloqueado ? ' unlocked' : '') + (d?.abierto ? ' opened' : '');
+        const state = d ? `${d.desbloqueado ? 'Desbloqueado' : 'Bloqueado'} · ${d.abierto ? 'Abierto' : 'Cerrado'}` : 'Sin guardar';
+        item.innerHTML = `
+          <div class="gift-num">${num}</div>
+          <div class="gift-state">${esc(state)}</div>
+          <button class="btn" type="button" data-action="toggle" data-num="${num}" ${d ? '' : 'disabled'}>${d?.desbloqueado ? 'Bloquear' : 'Desbloquear'}</button>
+          <button class="btn" type="button" data-action="preview" data-num="${num}" ${d ? '' : 'disabled'}>Ver regalo</button>
+          ${d?.abierto ? `<button class="btn" type="button" data-action="close" data-num="${num}">Marcar cerrado</button>` : ''}
+        `;
+        giftList.appendChild(item);
+      }
+    }
+
+    giftList.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-action]');
+      if(!btn) return;
+      const num = Number(btn.dataset.num);
+      const d = days.find(x => Number(x.numero_dia) === num);
+      if(!d) return;
+      if(btn.dataset.action === 'preview'){ openPreview(d); return; }
+      const isToggle = btn.dataset.action === 'toggle';
+      const url = isToggle
+        ? `/api/admin/calendario/${calId()}/dia/${num}/desbloquear`
+        : `/api/admin/calendario/${calId()}/dia/${num}/cerrar`;
+      const body = isToggle ? { desbloqueado: !d.desbloqueado } : {};
+      setStatus(controlStatus, 'Guardando...');
+      try{
+        const res = await fetch(url, { method:'POST', headers: headers(true), body: JSON.stringify(body) });
+        const data = await readJson(res);
+        if(isToggle) d.desbloqueado = !!data.desbloqueado;
+        else d.abierto = false;
+        renderControls();
+        fillForm(Number(daySel.value));
+        setStatus(controlStatus, `Día ${num} actualizado.`, true);
+      }catch(err){ setStatus(controlStatus, err.message); }
+    });
+
+    async function setAll(desbloqueado){
+      setStatus(controlStatus, 'Guardando...');
+      try{
+        const res = await fetch(`/api/admin/calendario/${calId()}/desbloquear-todos`, {
+          method:'POST', headers: headers(true), body: JSON.stringify({ desbloqueado })
+        });
+        await readJson(res);
+        await loadDays();
+        setStatus(controlStatus, desbloqueado ? 'Todos los regalos desbloqueados.' : 'Todos los regalos bloqueados.', true);
+      }catch(err){ setStatus(controlStatus, err.message); }
+    }
+
+    function openPreview(d){
+      $('pv-day').textContent = `Noche ${d.numero_dia}`;
+      $('pv-title').textContent = d.titulo_dia || `Día ${d.numero_dia}`;
+      let html = '';
+      if(d.foto_url) html += `<figure class="pv-photo"><img src="${esc(d.foto_url)}" alt="Foto del regalo"><figcaption>${esc(d.pie_de_foto || '')}</figcaption></figure>`;
+      if(d.poema) html += `<div class="pv-poem">${esc(d.poema)}</div>`;
+      if(d.detalle_extra) html += `<div class="pv-extra"><strong>Detalle extra:</strong> ${esc(d.detalle_extra)}</div>`;
+      if(!html) html = '<p class="muted">Este regalo aún no tiene contenido.</p>';
+      pvBody.innerHTML = html;
+      pvModal.classList.remove('hidden');
+      pvModal.setAttribute('aria-hidden','false');
+      $('pv-close').focus();
+    }
+    function closePreview(){ pvModal.classList.add('hidden'); pvModal.setAttribute('aria-hidden','true'); }
+    $('pv-close').addEventListener('click', closePreview);
+    pvModal.addEventListener('click', (e)=>{ if(e.target === pvModal) closePreview(); });
+    document.addEventListener('keydown', (e)=>{ if(e.key === 'Escape' && !pvModal.classList.contains('hidden')) closePreview(); });
 
     daySel.addEventListener('change', () => fillForm(Number(daySel.value)));
     calSel.addEventListener('change', loadDays);
     $('load-cal').addEventListener('click', loadCalendarios);
+    $('refresh-controls').addEventListener('click', loadDays);
+    $('unlock-all').addEventListener('click', () => setAll(true));
+    $('lock-all').addEventListener('click', () => setAll(false));
     $('foto').addEventListener('change', (e) => {
       const f = e.target.files?.[0];
       if(f){ previewImg.src = URL.createObjectURL(f); preview.classList.remove('hidden'); }
-    });
-
-    $('save-modo').addEventListener('click', async () => {
-      try{
-        const res = await fetch(`/api/admin/calendario/${calId()}/modo-prueba`, {
-          method:'POST', headers: headers(true),
-          body: JSON.stringify({ modo_prueba: $('modo-prueba').checked })
-        });
-        const data = await res.json();
-        if(!res.ok) throw new Error(data.error || 'Error');
-        const cal = cals.find(c => Number(c.id) === calId());
-        if(cal) cal.modo_prueba = data.modo_prueba;
-        setStatus(authStatus, `Modo prueba ${data.modo_prueba ? 'activado' : 'desactivado'}.`, true);
-      }catch(e){ setStatus(authStatus, e.message); }
     });
 
     form.addEventListener('submit', async (e) => {
@@ -222,8 +342,7 @@
         const file = $('foto').files?.[0];
         if(file) fd.append('foto', file);
         const res = await fetch(`/api/admin/calendario/${calId()}/dia/${num}`, { method:'POST', headers:{'x-admin-password': pass()}, body: fd });
-        const data = await res.json();
-        if(!res.ok) throw new Error(data.error || 'No se pudo guardar');
+        await readJson(res);
         setStatus(status, `Día ${num} guardado correctamente.`, true);
         await loadDays();
         daySel.value = String(num);
@@ -231,6 +350,8 @@
       }catch(err){ setStatus(status, err.message); }
       finally{ $('save-btn').disabled = false; }
     });
+
+    checkConfig();
   })();
   </script>
 </body>

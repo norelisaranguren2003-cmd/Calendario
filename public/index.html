@@ -300,7 +300,6 @@
     const extraIcon = (t) => icons[{vale:'gift',cancion:'music',recuerdo:'heart',nota:'note'}[t] || 'note'] || icons.note;
 
     function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
-    function fmtDate(iso){ const [y,m,d]=String(iso).slice(0,10).split('-').map(Number); return new Intl.DateTimeFormat('es-VE',{day:'numeric',month:'long',year:'numeric'}).format(new Date(y,m-1,d)); }
     function showToast(msg){ toastMsg.textContent = msg; toast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(()=>toast.classList.remove('show'), 3600); }
 
     async function fetchCal(){
@@ -334,7 +333,7 @@
       btn.dataset.day = String(day.dia);
       btn.setAttribute('aria-label', day.desbloqueado
         ? `Día ${day.dia}${day.abierto?', abierto':', disponible'}. ${day.titulo}`
-        : `Día ${day.dia}, bloqueado. Se abre el ${fmtDate(day.fechaDesbloqueo)}`);
+        : `Día ${day.dia}, bloqueado. El administrador decidirá cuándo abrirlo`);
       btn.innerHTML = `
         <div class="gift-box">
           <div class="bow-g"><div class="bow-knot"></div></div>
@@ -369,7 +368,7 @@
     async function onGiftClick(day, btn){
       if(!day.desbloqueado){
         btn.classList.remove('shake'); void btn.offsetWidth; btn.classList.add('shake');
-        showToast(`Este regalo aún está bajo el árbol... se abrirá el ${fmtDate(day.fechaDesbloqueo)}.`);
+        showToast('Este regalo aún está bajo el árbol... el administrador lo abrirá pronto.');
         return;
       }
       openModal(day);
