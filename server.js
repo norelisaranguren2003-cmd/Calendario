@@ -272,7 +272,7 @@ app.post("/api/calendario/:id/dia/:num/abrir", publicRateLimit, async (req, res)
     );
     if (!row) return res.status(404).json({ error: "Día no encontrado." });
     if (!isUnlocked(row, calendario)) return res.status(403).json({ error: "Día bloqueado." });
-    if (!row.abierto) {
+    if (!calendario.modo_prueba && !row.abierto) {
       await pool.query("UPDATE dias_calendario SET abierto = TRUE, abierto_en = NOW() WHERE id = ?", [row.id]);
     }
     const [[updated]] = await pool.query("SELECT abierto, abierto_en FROM dias_calendario WHERE id = ?", [row.id]);
