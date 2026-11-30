@@ -1,16 +1,18 @@
 const mysql = require("mysql2/promise");
+const { baseConfig, DB_NAME } = require("./db-config");
+
+const connectionLimit = Math.max(1, Number(process.env.DB_CONNECTION_LIMIT || 5));
+const maxIdle = Math.min(connectionLimit, Math.max(1, Number(process.env.DB_MAX_IDLE || 2)));
 
 const pool = mysql.createPool({
-  host: process.env.DB_HOST || "localhost",
-  port: Number(process.env.DB_PORT || 3306),
-  user: process.env.DB_USER || "root",
-  password: process.env.DB_PASSWORD || "",
-  database: process.env.DB_NAME || "calendario_romantico",
-  charset: "utf8mb4",
+  ...baseConfig,
+  database: DB_NAME,
   waitForConnections: true,
-  connectionLimit: 10,
+  connectionLimit,
+  maxIdle,
+  idleTimeout: Number(process.env.DB_IDLE_TIMEOUT || 60000),
   queueLimit: 0,
-  dateStrings: true, // devuelve DATE/DATETIME como string, evita desfases de zona horaria
+  dateStrings: true,
 });
 
 module.exports = pool;

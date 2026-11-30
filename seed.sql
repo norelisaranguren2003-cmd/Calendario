@@ -1,5 +1,6 @@
 -- Datos de ejemplo. Ajusta calendario_id, fechas y contenido a tu gusto.
--- Ejecuta después de schema.sql: mysql --default-character-set=utf8mb4 -u root -p calendario_romantico < seed.sql
+-- Ejecuta UNA sola vez después de schema.sql, o usa `npm run db:init` (recomendado).
+-- Manual: mysql --default-character-set=utf8mb4 -u root -p calendario_romantico < seed.sql
 
 USE calendario_romantico;
 SET NAMES utf8mb4;

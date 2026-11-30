@@ -21,6 +21,9 @@ const cloudinaryConfig = Object.fromEntries(
   }).filter(([, value]) => value)
 );
 cloudinary.config(cloudinaryConfig);
+const cloudinaryReady =
+  Boolean(process.env.CLOUDINARY_URL) ||
+  Boolean(cloudinaryConfig.cloud_name && cloudinaryConfig.api_key && cloudinaryConfig.api_secret);
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -135,8 +138,22 @@ app.use(express.urlencoded({ extended: true, limit: "32kb" }));
 app.use(express.static(path.join(__dirname, "public"), { index: false, dotfiles: "deny" }));
 app.use("/api/admin", adminRateLimit);
 
-function todayInCaracas() {
-  return new Date().toLocaleDateString("en-CA", { timeZone: "America/Caracas" });
+app.get("/healthz", async (_req, res) => {
+  try {
+    await pool.query("SELECT 1");
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("Health check:", err.message);
+    res.status(503).json({ ok: false });
+  }
+});
+
+function todayInZone(timeZone) {
+  try {
+    return new Date().toLocaleDateString("en-CA", { timeZone: timeZone || "America/Caracas" });
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
 }
 
 function toDateString(value) {
@@ -146,7 +163,7 @@ function toDateString(value) {
 
 function isUnlocked(dayRow, calendario) {
   if (calendario.modo_prueba) return true;
-  return todayInCaracas() >= toDateString(dayRow.fecha_desbloqueo);
+  return todayInZone(calendario.zona_horaria) >= toDateString(dayRow.fecha_desbloqueo);
 }
 
 function parseExtra(detalle) {
@@ -222,7 +239,7 @@ app.get("/api/calendario/:id", async (req, res) => {
         fechaInicio: toDateString(calendario.fecha_inicio),
         zonaHoraria: calendario.zona_horaria,
         modoPrueba: !!calendario.modo_prueba,
-        hoy: todayInCaracas(),
+        hoy: todayInZone(calendario.zona_horaria),
       },
       dias: dias.map((r) => toPublicDay(r, calendario)),
     });
@@ -328,6 +345,12 @@ app.post("/api/admin/calendario/:id/dia/:num", requireAdmin, upload.single("foto
   if (req.body.foto_url && !fotoUrlBody) return res.status(400).json({ error: "La URL de la foto debe ser https:// o una ruta local." });
 
   try {
+    if (req.file && !cloudinaryReady) {
+      return res.status(503).json({
+        error: "Cloudinary no está configurado. Define CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY y CLOUDINARY_API_SECRET.",
+      });
+    }
+
     let fotoUrl = fotoUrlBody;
     if (req.file) {
       const detected = detectImageMime(req.file.buffer);
@@ -400,8 +423,25 @@ app.use((err, _req, res, _next) => {
 app.get("/admin", (_req, res) => res.sendFile(path.join(__dirname, "public", "admin.html")));
 app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Calendario en http://localhost:${PORT}`);
-  console.log(`Admin en http://localhost:${PORT}/admin.html`);
+  console.log(`Admin en http://localhost:${PORT}/admin`);
   console.log(`API: http://localhost:${PORT}/api/calendario/${DEFAULT_CALENDARIO_ID}`);
+  console.log(`Cloudinary: ${cloudinaryReady ? "configurado" : "no configurado (subidas deshabilitadas)"}`);
 });
+
+function shutdown(signal) {
+  console.log(`${signal} recibido, cerrando servidor...`);
+  server.close(async () => {
+    try {
+      await pool.end();
+    } catch (err) {
+      console.error(err.message);
+    }
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 10000).unref();
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
